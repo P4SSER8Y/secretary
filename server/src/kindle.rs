@@ -81,12 +81,13 @@ async fn save_battery(battery: usize) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-#[get("/?<battery>&<style>&<now>&<charging>")]
+#[get("/?<battery>&<style>&<now>&<charging>&<preview>")]
 async fn main(
     battery: Option<usize>,
     style: Option<usize>,
     now: Option<String>,
     charging: Option<u8>,
+    preview: Option<u8>,
 ) -> Result<(ContentType, Vec<u8>), NotFound<()>> {
     info!("{:?}", now);
     let now = match now {
@@ -101,8 +102,17 @@ async fn main(
         }
         None => Local::now(),
     };
+    let is_preview = preview.unwrap_or(0) != 0;
     let mut battery = battery;
-    if let Some(battery) = battery {
+    if is_preview {
+        // 预览请求（/kindle/?preview=1）：只出图，不落任何状态，
+        // 免得把「设备已唤醒」的 last_seen 和电量写脏
+        if battery.is_none() {
+            battery = utils::database::Db::new()
+                .get("kindle/battery")
+                .unwrap_or(None);
+        }
+    } else if let Some(battery) = battery {
         let db = utils::database::Db::new();
         tokio::spawn(save_battery(battery));
         let _ = db.set("kindle/battery", &battery);
@@ -119,37 +129,41 @@ async fn main(
     }
 
     let now_local = Local::now();
-    let db = utils::database::Db::new();
-    let _ = db.set("kindle/last_seen", &now_local.to_rfc3339());
+    if !is_preview {
+        let db = utils::database::Db::new();
+        let _ = db.set("kindle/last_seen", &now_local.to_rfc3339());
 
-    // 设备上报充电状态 → 驱动快刷模式（每 15 秒刷新、不进入休眠）
-    if let Some(charging) = charging {
-        let mut state = load_fast();
-        let stamp = now_epoch() as i64;
-        state.charging = charging != 0;
-        state.charging_at = stamp;
-        if state.charging {
-            match battery {
-                // 充满：记下时刻，再撑 FULL_HOLD_SECS 后回普通节奏
-                Some(b) if b >= 100 => {
-                    if state.full_at == 0 {
-                        state.full_at = stamp;
+        // 设备上报充电状态 → 驱动快刷模式（每 15 秒刷新、不进入休眠）
+        if let Some(charging) = charging {
+            let mut state = load_fast();
+            let stamp = now_epoch() as i64;
+            state.charging = charging != 0;
+            state.charging_at = stamp;
+            if state.charging {
+                match battery {
+                    // 充满：记下时刻，再撑 FULL_HOLD_SECS 后回普通节奏
+                    Some(b) if b >= 100 => {
+                        if state.full_at == 0 {
+                            state.full_at = stamp;
+                        }
                     }
+                    // 还在充：清掉充满标记
+                    Some(_) => state.full_at = 0,
+                    None => {}
                 }
-                // 还在充：清掉充满标记
-                Some(_) => state.full_at = 0,
-                None => {}
+            } else {
+                // 拔线：立刻回普通节奏
+                state.full_at = 0;
             }
-        } else {
-            // 拔线：立刻回普通节奏
-            state.full_at = 0;
+            save_fast(&state);
         }
-        save_fast(&state);
     }
 
     if let (Some(device_id), Some(_device_name)) = (DEVICE_ID.get(), DEVICE_NAME.get()) {
-        mqtt::publish_state(device_id, battery, &now_local.to_rfc3339());
-        mqtt::publish_availability(device_id, "online");
+        if !is_preview {
+            mqtt::publish_state(device_id, battery, &now_local.to_rfc3339());
+            mqtt::publish_availability(device_id, "online");
+        }
     }
 
     let context = Context {
@@ -319,8 +333,8 @@ fn tick_fast() -> FastState {
 }
 
 /// (是否快刷, 生效 interval, 生效 sleep)
-fn effective_cfg(pending: &Cfg) -> (bool, u64, bool) {
-    if tick_fast().active(now_epoch() as i64) {
+fn effective_cfg(pending: &Cfg, state: &FastState) -> (bool, u64, bool) {
+    if state.active(now_epoch() as i64) {
         (true, FAST_INTERVAL, false)
     } else {
         (false, pending.interval, pending.sleep)
@@ -418,8 +432,8 @@ fn set_mode(form: Form<ModeForm>) -> (ContentType, String) {
     (ContentType::JSON, mode_json(&state))
 }
 
-fn cfg_json(pending: &Cfg, applied: Option<&Applied>) -> String {
-    let (fast, interval, sleep) = effective_cfg(pending);
+fn cfg_json(pending: &Cfg, applied: Option<&Applied>, state: &FastState) -> String {
+    let (fast, interval, sleep) = effective_cfg(pending, state);
     let mut v = serde_json::json!({
         "sleep": sleep,
         "interval": interval,
@@ -448,8 +462,8 @@ fn cfg_json(pending: &Cfg, applied: Option<&Applied>) -> String {
     v.to_string()
 }
 
-fn cfg_text(pending: &Cfg, applied: Option<&Applied>) -> String {
-    let (fast, interval, sleep) = effective_cfg(pending);
+fn cfg_text(pending: &Cfg, applied: Option<&Applied>, state: &FastState) -> String {
+    let (fast, interval, sleep) = effective_cfg(pending, state);
     let (a_sleep, a_interval, a_style, a_at, pending_flag) = match applied {
         Some(a) => (
             if a.cfg.sleep { 1 } else { 0 },
@@ -538,12 +552,13 @@ fn apply_form(cfg: &mut Cfg, body: &str) {
     }
 }
 
-#[get("/cfg?<format>&<applied_sleep>&<applied_interval>&<applied_style>")]
+#[get("/cfg?<format>&<applied_sleep>&<applied_interval>&<applied_style>&<peek>")]
 fn get_cfg(
     format: Option<String>,
     applied_sleep: Option<String>,
     applied_interval: Option<String>,
     applied_style: Option<String>,
+    peek: Option<u8>,
 ) -> (ContentType, String) {
     let pending = load_cfg();
 
@@ -570,9 +585,16 @@ fn get_cfg(
     }
 
     let applied = load_applied();
+    // 只有设备来拉配置才消费「待开始的快刷窗口」；控制台/脚本查询要带 peek=1，
+    // 否则轮询一下就把窗口白白点着了
+    let fast = if peek.unwrap_or(0) != 0 {
+        load_fast()
+    } else {
+        tick_fast()
+    };
     match format.as_deref() {
-        Some("text") => (ContentType::Plain, cfg_text(&pending, applied.as_ref())),
-        _ => (ContentType::JSON, cfg_json(&pending, applied.as_ref())),
+        Some("text") => (ContentType::Plain, cfg_text(&pending, applied.as_ref(), &fast)),
+        _ => (ContentType::JSON, cfg_json(&pending, applied.as_ref(), &fast)),
     }
 }
 
@@ -582,7 +604,7 @@ fn set_cfg(body: String) -> (ContentType, String) {
     apply_form(&mut cfg, &body);
     save_cfg(&cfg);
     info!("kindle config updated: {:?}", cfg);
-    (ContentType::JSON, cfg_json(&cfg, load_applied().as_ref()))
+    (ContentType::JSON, cfg_json(&cfg, load_applied().as_ref(), &load_fast()))
 }
 
 // ---------- 设备状态（给外部出图脚本读电量/上次唤醒） ----------

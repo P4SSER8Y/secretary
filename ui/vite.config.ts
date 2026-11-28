@@ -22,6 +22,7 @@ export default defineConfig(({ mode }) => {
                     album: resolve(__dirname, 'album/index.html'),
                     inbox: resolve(__dirname, 'inbox/index.html'),
                     kindle: resolve(__dirname, 'kindle/debug/index.html'),
+                    kindleConsole: resolve(__dirname, 'kindle/console/index.html'),
                     meme: resolve(__dirname, 'meme/index.html'),
                     recipe: resolve(__dirname, 'recipe/index.html'),
                     gate: resolve(__dirname, 'gate/index.html'),
