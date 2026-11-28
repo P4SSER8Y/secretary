@@ -258,9 +258,13 @@ const FULL_HOLD_SECS: i64 = 30 * 60;
 
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 struct FastState {
-    /// 手动快刷到期时间（epoch 秒，0 = 没开）
+    /// 手动快刷到期时间（epoch 秒，0 = 没在跑）
     #[serde(default)]
     manual_until: i64,
+    /// 手动快刷待消费的时长（秒，0 = 没有待开始的）。
+    /// 设备睡着时点了「快刷」，窗口不在这里白白流逝 —— 等它下次拉配置才开始计时。
+    #[serde(default)]
+    manual_window: i64,
     /// 设备最近一次上报的充电状态
     #[serde(default)]
     charging: bool,
@@ -300,9 +304,23 @@ fn save_fast(state: &FastState) {
     let _ = utils::database::Db::new().set(FAST_KEY, state);
 }
 
+/// 设备来拉配置时调用：把「待开始的手动窗口」转成真正的倒计时。
+/// 设备睡着时点的快刷不会在这里之前被消耗掉。
+fn tick_fast() -> FastState {
+    let mut state = load_fast();
+    let now = now_epoch() as i64;
+    if state.manual_window > 0 && state.manual_until <= now {
+        state.manual_until = now + state.manual_window;
+        state.manual_window = 0;
+        save_fast(&state);
+        info!("kindle fast window started, until {}", state.manual_until);
+    }
+    state
+}
+
 /// (是否快刷, 生效 interval, 生效 sleep)
 fn effective_cfg(pending: &Cfg) -> (bool, u64, bool) {
-    if load_fast().active(now_epoch() as i64) {
+    if tick_fast().active(now_epoch() as i64) {
         (true, FAST_INTERVAL, false)
     } else {
         (false, pending.interval, pending.sleep)
@@ -320,6 +338,7 @@ fn mode_json(state: &FastState) -> String {
         "charging_at": state.charging_at,
         "manual_until": state.manual_until,
         "manual_remaining": (state.manual_until - now).max(0),
+        "manual_window": state.manual_window,
         "full_at": state.full_at,
         "full_hold_remaining": if state.full_at > 0 {
             (state.full_at + FULL_HOLD_SECS - now).max(0)
@@ -341,11 +360,20 @@ fn apply_mode(
         None => Ok(()),
         Some("normal") | Some("off") | Some("slow") => {
             state.manual_until = 0;
+            state.manual_window = 0;
             Ok(())
         }
         Some("fast") => {
-            let minutes = minutes.unwrap_or(FAST_DEFAULT_MINUTES).clamp(1, 24 * 60);
-            state.manual_until = now + minutes * 60;
+            let secs = minutes.unwrap_or(FAST_DEFAULT_MINUTES).clamp(1, 24 * 60) * 60;
+            if state.manual_until > now {
+                // 设备正在快刷循环里：直接延长
+                state.manual_until = now + secs;
+                state.manual_window = 0;
+            } else {
+                // 设备可能还睡着：窗口先挂着，等它下次拉配置才开始倒计时
+                state.manual_window = secs;
+                state.manual_until = 0;
+            }
             Ok(())
         }
         Some(other) => Err(format!("mode 只能是 fast / normal，收到 {:?}", other)),
