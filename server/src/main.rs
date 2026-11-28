@@ -76,7 +76,17 @@ const PROFILE: &str = "debug";
 const PROFILE: &str = "release";
 
 async fn go(config: &Figment) -> Result<(), rocket::Error> {
-    let config = rocket::Config::figment().merge(config);
+    let mut merged = rocket::Config::figment().merge(config);
+    // Kindle 推图走 multipart 表单，Rocket 默认 forms 32KiB / bytes 8KiB，
+    // 而 600x800 灰度 PNG 常见 20~120KB（/kindle/image 直接 413）。
+    // 用户配置里没写的项放宽到 4MiB。
+    if config.find_value("limits.forms").is_err() {
+        merged = merged.merge(("limits.forms", "4 MiB"));
+    }
+    if config.find_value("limits.bytes").is_err() {
+        merged = merged.merge(("limits.bytes", "4 MiB"));
+    }
+    let config = merged;
     if let Ok(data) = config.find_value("data_path") {
         if let Some(data) = data.as_str() {
             utils::init_data_path(data);
@@ -187,6 +197,10 @@ async fn go(config: &Figment) -> Result<(), rocket::Error> {
     if gate_on {
         wtf = gate::build("/gate/api/", wtf, &config).await.unwrap();
     }
+    let chore_on = is_enabled(&config, "chore", false);
+    if chore_on {
+        wtf = chore::build("/chore/api/", wtf, &config).unwrap();
+    }
     // 导航页：GET /nav/links.json + 首页（dist/index.html，由 FileServer 的 Index 提供）
     // switches.nav = false 时两个一起关：单模块实例（如只跑 meme 的那份）不该有导航页
     let nav_on = is_enabled(&config, "nav", true);
@@ -204,6 +218,7 @@ async fn go(config: &Figment) -> Result<(), rocket::Error> {
                 ("inbox", inbox_on),
                 ("recipe", recipe_on),
                 ("gate", gate_on),
+                ("chore", chore_on),
             ];
             wtf = wtf.mount("/", static_guard::build(ui, &switches, nav_on))
         }

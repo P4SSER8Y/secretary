@@ -1,0 +1,16 @@
+[package]
+name = "chore"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+utils = { path = "../utils" }
+anyhow = "1.0.79"
+rocket = { version = "0.5.0", features = ["json"] }
+serde = { version = "1.0.195", features = ["derive"] }
+serde_json = "1.0.111"
+log = "0.4.20"
+chrono = "0.4.31"
+rand = "0.8.5"
+# 农历 → 公历换算（纯 Rust，无 C 依赖，可 musl 静态编译）
+chinese-lunisolar-calendar = "0.2.5"

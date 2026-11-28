@@ -51,7 +51,10 @@ pub fn build(base: &'static str, build: Rocket<Build>, config: &Figment) -> Rock
     let dashboard_path = config
         .find_value("kindle.dashboard_path")
         .ok()
-        .and_then(|x| x.into_string());
+        .and_then(|x| x.into_string())
+        .filter(|path| !path.is_empty())
+        // 没配时和 upload_image 用同一个默认路径，否则推上来的图 style=3 读不到
+        .or_else(|| Some(format!("{}/kindle/dashboard.png", utils::get_data_path())));
     DASHBOARD_PATH.set(dashboard_path).ok();
 
     mqtt::publish_discovery(&mqtt::HassDeviceConfig {
@@ -62,7 +65,7 @@ pub fn build(base: &'static str, build: Rocket<Build>, config: &Figment) -> Rock
     });
     mqtt::publish_availability(&device_id, "online");
 
-    build.mount(base, routes![main, get_cfg, set_cfg, upload_image])
+    build.mount(base, routes![main, get_cfg, set_cfg, upload_image, status])
 }
 
 async fn save_battery(battery: usize) -> Result<(), anyhow::Error> {
@@ -367,6 +370,33 @@ fn set_cfg(body: String) -> (ContentType, String) {
     save_cfg(&cfg);
     info!("kindle config updated: {:?}", cfg);
     (ContentType::JSON, cfg_json(&cfg, load_applied().as_ref()))
+}
+
+// ---------- 设备状态（给外部出图脚本读电量/上次唤醒） ----------
+//
+//   GET /kindle/status -> {"battery":88,"last_seen":"...","applied":{...},"pending":{...}}
+//
+// 这些值都是设备自己上报后存在 sled 里的，外部脚本拿不到 sled，所以从这里读。
+
+#[get("/status")]
+fn status() -> (ContentType, String) {
+    let db = utils::database::Db::new();
+    let battery = db.get::<usize>("kindle/battery").ok().flatten();
+    let last_seen = db.get::<String>("kindle/last_seen").ok().flatten();
+    let applied = db.get::<Applied>("kindle/applied").ok().flatten();
+    let pending = load_cfg();
+    let body = serde_json::json!({
+        "battery": battery,
+        "last_seen": last_seen,
+        "applied": applied,
+        "pending": {
+            "sleep": pending.sleep,
+            "interval": pending.interval,
+            "style": pending.style,
+        },
+        "server_time": now_epoch(),
+    });
+    (ContentType::JSON, body.to_string())
 }
 
 

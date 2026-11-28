@@ -25,6 +25,7 @@ export default defineConfig(({ mode }) => {
                     meme: resolve(__dirname, 'meme/index.html'),
                     recipe: resolve(__dirname, 'recipe/index.html'),
                     gate: resolve(__dirname, 'gate/index.html'),
+                    chore: resolve(__dirname, 'chore/index.html'),
                 },
             },
         },
