@@ -65,7 +65,10 @@ pub fn build(base: &'static str, build: Rocket<Build>, config: &Figment) -> Rock
     });
     mqtt::publish_availability(&device_id, "online");
 
-    build.mount(base, routes![main, get_cfg, set_cfg, upload_image, status])
+    build.mount(
+        base,
+        routes![main, get_cfg, set_cfg, upload_image, status, get_mode, set_mode],
+    )
 }
 
 async fn save_battery(battery: usize) -> Result<(), anyhow::Error> {
@@ -78,11 +81,12 @@ async fn save_battery(battery: usize) -> Result<(), anyhow::Error> {
     Ok(())
 }
 
-#[get("/?<battery>&<style>&<now>")]
+#[get("/?<battery>&<style>&<now>&<charging>")]
 async fn main(
     battery: Option<usize>,
     style: Option<usize>,
     now: Option<String>,
+    charging: Option<u8>,
 ) -> Result<(ContentType, Vec<u8>), NotFound<()>> {
     info!("{:?}", now);
     let now = match now {
@@ -117,6 +121,31 @@ async fn main(
     let now_local = Local::now();
     let db = utils::database::Db::new();
     let _ = db.set("kindle/last_seen", &now_local.to_rfc3339());
+
+    // 设备上报充电状态 → 驱动快刷模式（每 15 秒刷新、不进入休眠）
+    if let Some(charging) = charging {
+        let mut state = load_fast();
+        let stamp = now_epoch() as i64;
+        state.charging = charging != 0;
+        state.charging_at = stamp;
+        if state.charging {
+            match battery {
+                // 充满：记下时刻，再撑 FULL_HOLD_SECS 后回普通节奏
+                Some(b) if b >= 100 => {
+                    if state.full_at == 0 {
+                        state.full_at = stamp;
+                    }
+                }
+                // 还在充：清掉充满标记
+                Some(_) => state.full_at = 0,
+                None => {}
+            }
+        } else {
+            // 拔线：立刻回普通节奏
+            state.full_at = 0;
+        }
+        save_fast(&state);
+    }
 
     if let (Some(device_id), Some(_device_name)) = (DEVICE_ID.get(), DEVICE_NAME.get()) {
         mqtt::publish_state(device_id, battery, &now_local.to_rfc3339());
@@ -209,12 +238,166 @@ fn now_epoch() -> u64 {
     chrono::Utc::now().timestamp().max(0) as u64
 }
 
+// ---------- 快刷模式（充电时保持刷新 / 手动限时） ----------
+//
+//   POST /kindle/mode   mode=fast&minutes=30   手动进快刷（默认 30 分钟）
+//   POST /kindle/mode   mode=normal            立刻回普通节奏
+//   GET  /kindle/mode                          看当前状态
+//
+// 快刷期间 /kindle/cfg 返回 interval=15 + sleep=0（设备据此每 15 秒刷一次且不进入休眠）。
+// 设备拉图时带 charging=1/0 上报充电状态：
+//   - 充电中且未充满 → 一直快刷
+//   - 电量到 100     → 记下充满时刻，再撑 FULL_HOLD_SECS 后回普通节奏
+//   - 上报 charging=0 → 立即回普通节奏
+// 手动模式与充电模式互相独立，任一为真即快刷。
+
+const FAST_KEY: &str = "kindle/fast";
+const FAST_INTERVAL: u64 = 15;
+const FAST_DEFAULT_MINUTES: i64 = 30;
+const FULL_HOLD_SECS: i64 = 30 * 60;
+
+#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+struct FastState {
+    /// 手动快刷到期时间（epoch 秒，0 = 没开）
+    #[serde(default)]
+    manual_until: i64,
+    /// 设备最近一次上报的充电状态
+    #[serde(default)]
+    charging: bool,
+    /// 最近一次上报充电的时间
+    #[serde(default)]
+    charging_at: i64,
+    /// 充满时刻（0 = 还没充满）
+    #[serde(default)]
+    full_at: i64,
+}
+
+impl FastState {
+    fn active(&self, now: i64) -> bool {
+        if self.manual_until > now {
+            return true;
+        }
+        if !self.charging {
+            return false;
+        }
+        if self.full_at > 0 {
+            now < self.full_at + FULL_HOLD_SECS
+        } else {
+            true
+        }
+    }
+}
+
+fn load_fast() -> FastState {
+    utils::database::Db::new()
+        .get::<FastState>(FAST_KEY)
+        .ok()
+        .flatten()
+        .unwrap_or_default()
+}
+
+fn save_fast(state: &FastState) {
+    let _ = utils::database::Db::new().set(FAST_KEY, state);
+}
+
+/// (是否快刷, 生效 interval, 生效 sleep)
+fn effective_cfg(pending: &Cfg) -> (bool, u64, bool) {
+    if load_fast().active(now_epoch() as i64) {
+        (true, FAST_INTERVAL, false)
+    } else {
+        (false, pending.interval, pending.sleep)
+    }
+}
+
+fn mode_json(state: &FastState) -> String {
+    let now = now_epoch() as i64;
+    let fast = state.active(now);
+    serde_json::json!({
+        "fast": fast,
+        "interval": if fast { FAST_INTERVAL } else { 0 },
+        "sleep": !fast,
+        "charging": state.charging,
+        "charging_at": state.charging_at,
+        "manual_until": state.manual_until,
+        "manual_remaining": (state.manual_until - now).max(0),
+        "full_at": state.full_at,
+        "full_hold_remaining": if state.full_at > 0 {
+            (state.full_at + FULL_HOLD_SECS - now).max(0)
+        } else {
+            0
+        },
+        "server_time": now,
+    })
+    .to_string()
+}
+
+fn apply_mode(
+    state: &mut FastState,
+    mode: Option<&str>,
+    minutes: Option<i64>,
+) -> Result<(), String> {
+    let now = now_epoch() as i64;
+    match mode {
+        None => Ok(()),
+        Some("normal") | Some("off") | Some("slow") => {
+            state.manual_until = 0;
+            Ok(())
+        }
+        Some("fast") => {
+            let minutes = minutes.unwrap_or(FAST_DEFAULT_MINUTES).clamp(1, 24 * 60);
+            state.manual_until = now + minutes * 60;
+            Ok(())
+        }
+        Some(other) => Err(format!("mode 只能是 fast / normal，收到 {:?}", other)),
+    }
+}
+
+/// `GET /kindle/mode` 查看；带 `?mode=fast&minutes=30` 时顺便切换（方便做成手机书签一键触发）
+#[get("/mode?<mode>&<minutes>")]
+fn get_mode(mode: Option<String>, minutes: Option<i64>) -> (ContentType, String) {
+    let mut state = load_fast();
+    if let Err(e) = apply_mode(&mut state, mode.as_deref(), minutes) {
+        return (
+            ContentType::JSON,
+            serde_json::json!({"ok": false, "error": e}).to_string(),
+        );
+    }
+    if mode.is_some() {
+        save_fast(&state);
+        info!("kindle mode updated via GET: {:?}", state);
+    }
+    (ContentType::JSON, mode_json(&state))
+}
+
+#[derive(FromForm)]
+struct ModeForm {
+    mode: Option<String>,
+    minutes: Option<i64>,
+}
+
+#[post("/mode", data = "<form>")]
+fn set_mode(form: Form<ModeForm>) -> (ContentType, String) {
+    let form = form.into_inner();
+    let mut state = load_fast();
+    if let Err(e) = apply_mode(&mut state, form.mode.as_deref(), form.minutes) {
+        return (
+            ContentType::JSON,
+            serde_json::json!({"ok": false, "error": e}).to_string(),
+        );
+    }
+    save_fast(&state);
+    info!("kindle mode updated: {:?}", state);
+    (ContentType::JSON, mode_json(&state))
+}
+
 fn cfg_json(pending: &Cfg, applied: Option<&Applied>) -> String {
+    let (fast, interval, sleep) = effective_cfg(pending);
     let mut v = serde_json::json!({
-        "sleep": pending.sleep,
-        "interval": pending.interval,
+        "sleep": sleep,
+        "interval": interval,
         "style": pending.style,
-        "next_refresh_in": if pending.sleep { pending.interval } else { 0 },
+        "next_refresh_in": if sleep { interval } else { 0 },
+        "fast": fast,
         "server_time": now_epoch(),
     });
     match applied {
@@ -225,8 +408,8 @@ fn cfg_json(pending: &Cfg, applied: Option<&Applied>) -> String {
                 "style": a.cfg.style,
                 "at": a.at,
             });
-            v["pending"] = serde_json::json!(a.cfg.sleep != pending.sleep
-                || a.cfg.interval != pending.interval
+            v["pending"] = serde_json::json!(a.cfg.sleep != sleep
+                || a.cfg.interval != interval
                 || a.cfg.style != pending.style);
         }
         None => {
@@ -238,14 +421,15 @@ fn cfg_json(pending: &Cfg, applied: Option<&Applied>) -> String {
 }
 
 fn cfg_text(pending: &Cfg, applied: Option<&Applied>) -> String {
+    let (fast, interval, sleep) = effective_cfg(pending);
     let (a_sleep, a_interval, a_style, a_at, pending_flag) = match applied {
         Some(a) => (
             if a.cfg.sleep { 1 } else { 0 },
             a.cfg.interval,
             a.cfg.style.map(|s| s.to_string()).unwrap_or_default(),
             a.at,
-            if a.cfg.sleep != pending.sleep
-                || a.cfg.interval != pending.interval
+            if a.cfg.sleep != sleep
+                || a.cfg.interval != interval
                 || a.cfg.style != pending.style
             {
                 1
@@ -256,17 +440,18 @@ fn cfg_text(pending: &Cfg, applied: Option<&Applied>) -> String {
         None => (0, 0, String::new(), 0, 1),
     };
     format!(
-        "sleep={}\ninterval={}\nstyle={}\nnext_refresh_in={}\nserver_time={}\napplied_sleep={}\napplied_interval={}\napplied_style={}\napplied_at={}\npending={}\n",
-        if pending.sleep { 1 } else { 0 },
-        pending.interval,
+        "sleep={}\ninterval={}\nstyle={}\nnext_refresh_in={}\nserver_time={}\napplied_sleep={}\napplied_interval={}\napplied_style={}\napplied_at={}\npending={}\nfast={}\n",
+        if sleep { 1 } else { 0 },
+        interval,
         pending.style.map(|s| s.to_string()).unwrap_or_default(),
-        if pending.sleep { pending.interval } else { 0 },
+        if sleep { interval } else { 0 },
         now_epoch(),
         a_sleep,
         a_interval,
         a_style,
         a_at,
         pending_flag,
+        if fast { 1 } else { 0 },
     )
 }
 
