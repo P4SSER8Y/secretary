@@ -67,7 +67,7 @@ pub fn build(base: &'static str, build: Rocket<Build>, config: &Figment) -> Rock
 
     build.mount(
         base,
-        routes![main, get_cfg, set_cfg, upload_image, status, get_mode, set_mode],
+        routes![main, report, get_cfg, set_cfg, upload_image, status, get_mode, set_mode],
     )
 }
 
@@ -133,29 +133,9 @@ async fn main(
         let db = utils::database::Db::new();
         let _ = db.set("kindle/last_seen", &now_local.to_rfc3339());
 
-        // 设备上报充电状态 → 驱动快刷模式（每 15 秒刷新、不进入休眠）
+        // 设备上报充电状态 → 驱动调试模式（每 15 秒刷新、不进入休眠）
         if let Some(charging) = charging {
-            let mut state = load_fast();
-            let stamp = now_epoch() as i64;
-            state.charging = charging != 0;
-            state.charging_at = stamp;
-            if state.charging {
-                match battery {
-                    // 充满：记下时刻，再撑 FULL_HOLD_SECS 后回普通节奏
-                    Some(b) if b >= 100 => {
-                        if state.full_at == 0 {
-                            state.full_at = stamp;
-                        }
-                    }
-                    // 还在充：清掉充满标记
-                    Some(_) => state.full_at = 0,
-                    None => {}
-                }
-            } else {
-                // 拔线：立刻回普通节奏
-                state.full_at = 0;
-            }
-            save_fast(&state);
+            apply_charging(charging != 0, battery);
         }
     }
 
@@ -343,6 +323,29 @@ fn save_fast(state: &FastState) {
     }
 }
 
+/// 设备上报充电状态 → 更新调试模式判定的依据。
+/// 充满（100%）记下时刻，再撑 FULL_HOLD_SECS 后回普通节奏；拔线立刻清标记。
+fn apply_charging(charging: bool, battery: Option<usize>) {
+    let mut state = load_fast();
+    let stamp = now_epoch() as i64;
+    state.charging = charging;
+    state.charging_at = stamp;
+    if charging {
+        match battery {
+            Some(b) if b >= 100 => {
+                if state.full_at == 0 {
+                    state.full_at = stamp;
+                }
+            }
+            Some(_) => state.full_at = 0,
+            None => {}
+        }
+    } else {
+        state.full_at = 0;
+    }
+    save_fast(&state);
+}
+
 /// 设备来拉配置时调用：把「待开始的手动窗口」转成真正的倒计时。
 /// 设备睡着时点的快刷不会在这里之前被消耗掉。
 fn tick_fast() -> FastState {
@@ -370,6 +373,7 @@ fn mode_json(state: &FastState) -> String {
     let now = now_epoch() as i64;
     let fast = state.active(now);
     serde_json::json!({
+        "debug": fast,
         "fast": fast,
         "interval": if fast { FAST_INTERVAL } else { 0 },
         "sleep": !fast,
@@ -402,7 +406,7 @@ fn apply_mode(
             state.manual_window = 0;
             Ok(())
         }
-        Some("fast") => {
+        Some("debug") | Some("fast") => {
             let secs = minutes.unwrap_or(FAST_DEFAULT_MINUTES).clamp(1, 24 * 60) * 60;
             if state.manual_until > now {
                 // 设备正在快刷循环里：直接延长
@@ -464,6 +468,7 @@ fn cfg_json(pending: &Cfg, applied: Option<&Applied>, state: &FastState) -> Stri
         "interval": interval,
         "style": pending.style,
         "next_refresh_in": if sleep { interval } else { 0 },
+        "debug": fast,
         "fast": fast,
         "server_time": now_epoch(),
     });
@@ -507,7 +512,7 @@ fn cfg_text(pending: &Cfg, applied: Option<&Applied>, state: &FastState) -> Stri
         None => (0, 0, String::new(), 0, 1),
     };
     format!(
-        "sleep={}\ninterval={}\nstyle={}\nnext_refresh_in={}\nserver_time={}\napplied_sleep={}\napplied_interval={}\napplied_style={}\napplied_at={}\npending={}\nfast={}\n",
+        "sleep={}\ninterval={}\nstyle={}\nnext_refresh_in={}\nserver_time={}\napplied_sleep={}\napplied_interval={}\napplied_style={}\napplied_at={}\npending={}\ndebug={}\nfast={}\n",
         if sleep { 1 } else { 0 },
         interval,
         pending.style.map(|s| s.to_string()).unwrap_or_default(),
@@ -518,6 +523,7 @@ fn cfg_text(pending: &Cfg, applied: Option<&Applied>, state: &FastState) -> Stri
         a_style,
         a_at,
         pending_flag,
+        if fast { 1 } else { 0 },
         if fast { 1 } else { 0 },
     )
 }
@@ -575,6 +581,37 @@ fn apply_form(cfg: &mut Cfg, body: &str) {
             _ => {}
         }
     }
+}
+
+/// 设备每轮循环的第 1 步：只上报状态（电量 / 是否充电），不拉图、不改配置。
+///
+/// 顺序很要紧：必须在 /kindle/cfg 之前调用，服务端先知道「在充电」，
+/// 紧接着那次 cfg 才会给出 sleep=0，设备才不会白睡一轮。
+#[get("/report?<battery>&<charging>")]
+fn report(battery: Option<usize>, charging: Option<u8>) -> (ContentType, String) {
+    let now_local = Local::now();
+    let db = utils::database::Db::new();
+    let _ = db.set("kindle/last_seen", &now_local.to_rfc3339());
+    if let Some(b) = battery {
+        let _ = db.set("kindle/battery", &b);
+    }
+    if let Some(c) = charging {
+        apply_charging(c != 0, battery);
+    }
+    let state = tick_fast();
+    let pending = load_cfg();
+    let (debug, interval, sleep) = effective_cfg(&pending, &state);
+    let body = serde_json::json!({
+        "ok": true,
+        "debug": debug,
+        "charging": state.charging,
+        "battery": battery,
+        "interval": interval,
+        "sleep": sleep,
+        "style": pending.style,
+        "server_time": now_epoch(),
+    });
+    (ContentType::JSON, body.to_string())
 }
 
 #[get("/cfg?<format>&<applied_sleep>&<applied_interval>&<applied_style>&<peek>")]

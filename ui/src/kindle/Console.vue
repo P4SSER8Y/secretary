@@ -119,9 +119,9 @@ async function refreshPreview() {
 async function triggerFast(mins: number) {
     modeBusy.value = true;
     try {
-        const r = await axios.get('/kindle/mode', { params: { mode: 'fast', minutes: mins }, timeout: 8000 });
+        const r = await axios.get('/kindle/mode', { params: { mode: 'debug', minutes: mins }, timeout: 8000 });
         mode.value = r.data;
-        note.value = (r.data?.manual_window ?? 0) > 0 ? `已挂 ${mins} 分钟，等设备唤醒` : `快刷 ${mins} 分钟`;
+        note.value = (r.data?.manual_window ?? 0) > 0 ? `已挂 ${mins} 分钟，等设备唤醒` : `进入调试 ${mins} 分钟`;
     } catch (e: any) {
         note.value = '触发失败：' + (e?.response?.status ?? e?.message ?? e);
     } finally {
@@ -135,7 +135,7 @@ async function cancelFast() {
     try {
         const r = await axios.get('/kindle/mode', { params: { mode: 'normal' }, timeout: 8000 });
         mode.value = r.data;
-        note.value = '已停止快刷';
+        note.value = '已退出调试';
     } catch (e: any) {
         note.value = '取消失败：' + (e?.response?.status ?? e?.message ?? e);
     } finally {
@@ -240,25 +240,25 @@ onMounted(() => {
                         <div class="flex justify-between">
                             <span class="opacity-60">待生效</span>
                             <span class="font-mono text-right" :class="fast || cfg?.pending ? 'text-warning' : 'opacity-60'">
-                                {{ fast ? '快刷覆盖中' : cfg?.pending ? '有变更未应用' : '已同步' }}
+                                {{ fast ? '调试配置生效中' : cfg?.pending ? '有变更未应用' : '已同步' }}
                             </span>
                         </div>
                         <div class="flex justify-between">
                             <span class="opacity-60">当前下发</span>
                             <span class="font-mono text-right">
                                 interval={{ dur(cfg?.interval) }} · sleep={{ cfg?.sleep ? 1 : 0 }}
-                                <span v-if="cfg?.fast" class="badge badge-warning badge-xs ml-1">快刷</span>
+                                <span v-if="cfg?.fast" class="badge badge-warning badge-xs ml-1">调试</span>
                             </span>
                         </div>
                     </div>
                 </div>
             </section>
 
-            <!-- 快刷 -->
+            <!-- 调试 -->
             <section class="card bg-base-200" :class="charging ? 'ring-2 ring-success' : fast ? 'ring-2 ring-warning' : ''">
                 <div class="card-body gap-3">
                     <h2 class="card-title text-base">
-                        快刷
+                        调试
                         <span v-if="charging" class="badge badge-success badge-sm">⚡ 充电中</span>
                         <span v-if="fast" class="badge badge-warning badge-sm">进行中</span>
                         <span v-else-if="waitingWindow" class="badge badge-info badge-sm">等唤醒</span>
@@ -266,7 +266,7 @@ onMounted(() => {
                     </h2>
                     <div class="flex flex-wrap items-center gap-2">
                         <button class="btn btn-warning btn-sm" :disabled="modeBusy" @click="triggerFast(minutes)">
-                            快刷 {{ minutes }} 分钟
+                            进入调试 {{ minutes }} 分钟
                         </button>
                         <input
                             type="number"
