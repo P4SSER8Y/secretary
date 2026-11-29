@@ -68,7 +68,8 @@ const styleLabel = computed(() => {
     return ['数字日期', '农历大字', '农历+24h', '外部图片'][s] ?? String(s);
 });
 
-const fasting = computed(() => !!mode.value?.fast);
+const fast = computed(() => !!mode.value?.fast);
+const charging = computed(() => !!mode.value?.charging);
 const waitingWindow = computed(() => (mode.value?.manual_window ?? 0) > 0);
 const applied = computed(() => status.value?.applied ?? null);
 
@@ -254,11 +255,12 @@ onMounted(() => {
             </section>
 
             <!-- 快刷 -->
-            <section class="card bg-base-200" :class="fasting ? 'ring-2 ring-warning' : ''">
+            <section class="card bg-base-200" :class="charging ? 'ring-2 ring-success' : fast ? 'ring-2 ring-warning' : ''">
                 <div class="card-body gap-3">
                     <h2 class="card-title text-base">
                         快刷
-                        <span v-if="fasting" class="badge badge-warning badge-sm">进行中</span>
+                        <span v-if="charging" class="badge badge-success badge-sm">⚡ 充电中</span>
+                        <span v-if="fast" class="badge badge-warning badge-sm">进行中</span>
                         <span v-else-if="waitingWindow" class="badge badge-info badge-sm">等唤醒</span>
                         <span v-else class="badge badge-ghost badge-sm">普通节奏</span>
                     </h2>
@@ -280,14 +282,14 @@ onMounted(() => {
                         <div class="flex justify-between">
                             <span class="opacity-60">手动倒计时</span>
                             <span class="font-mono">
-                                {{ fasting ? dur(mode?.manual_remaining) : '—' }}
+                                {{ fast ? dur(mode?.manual_remaining) : '—' }}
                                 <span v-if="waitingWindow" class="opacity-60">（待开始 {{ dur(mode?.manual_window) }}）</span>
                             </span>
                         </div>
                         <div class="flex justify-between">
                             <span class="opacity-60">充电状态</span>
-                            <span class="font-mono" :class="mode?.charging ? 'text-warning' : 'opacity-60'">
-                                {{ mode?.charging ? '充电中' : '未充电' }}
+                            <span class="font-mono" :class="charging ? 'text-success font-bold' : 'opacity-50'">
+                                {{ charging ? '⚡ 充电中（15 秒刷新，不休眠）' : '未充电' }}
                             </span>
                         </div>
                         <div class="flex justify-between">
