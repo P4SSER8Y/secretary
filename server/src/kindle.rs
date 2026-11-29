@@ -265,7 +265,6 @@ fn now_epoch() -> u64 {
 //   - 上报 charging=0 → 立即回普通节奏
 // 手动模式与充电模式互相独立，任一为真即快刷。
 
-const FAST_KEY: &str = "kindle/fast";
 const FAST_INTERVAL: u64 = 15;
 const FAST_DEFAULT_MINUTES: i64 = 30;
 const FULL_HOLD_SECS: i64 = 30 * 60;
@@ -306,16 +305,42 @@ impl FastState {
     }
 }
 
+fn fast_path() -> String {
+    format!("{}/kindle/fast.json", utils::get_data_path())
+}
+
+// 用文件存（tmp + rename 原子写）而不是 sled：sled 在多实例/并发下会出现
+// 「写进去了但下一次读又是旧值」，快刷窗口因此会莫名其妙消失。
 fn load_fast() -> FastState {
-    utils::database::Db::new()
-        .get::<FastState>(FAST_KEY)
+    std::fs::read_to_string(fast_path())
         .ok()
-        .flatten()
+        .and_then(|s| serde_json::from_str::<FastState>(&s).ok())
         .unwrap_or_default()
 }
 
 fn save_fast(state: &FastState) {
-    let _ = utils::database::Db::new().set(FAST_KEY, state);
+    let path = fast_path();
+    if let Some(dir) = std::path::Path::new(&path).parent() {
+        if let Err(e) = std::fs::create_dir_all(dir) {
+            warn!("kindle: create {:?} failed: {}", dir, e);
+            return;
+        }
+    }
+    let body = match serde_json::to_string(state) {
+        Ok(b) => b,
+        Err(e) => {
+            warn!("kindle: serialize fast state failed: {}", e);
+            return;
+        }
+    };
+    let tmp = format!("{}.tmp", path);
+    if let Err(e) = std::fs::write(&tmp, body) {
+        warn!("kindle: write fast state failed: {}", e);
+        return;
+    }
+    if let Err(e) = std::fs::rename(&tmp, &path) {
+        warn!("kindle: rename fast state failed: {}", e);
+    }
 }
 
 /// 设备来拉配置时调用：把「待开始的手动窗口」转成真正的倒计时。
@@ -327,7 +352,7 @@ fn tick_fast() -> FastState {
         state.manual_until = now + state.manual_window;
         state.manual_window = 0;
         save_fast(&state);
-        info!("kindle fast window started, until {}", state.manual_until);
+        warn!("kindle fast started, interval {} sleep 0 until {}", FAST_INTERVAL, state.manual_until);
     }
     state
 }
@@ -406,7 +431,7 @@ fn get_mode(mode: Option<String>, minutes: Option<i64>) -> (ContentType, String)
     }
     if mode.is_some() {
         save_fast(&state);
-        info!("kindle mode updated via GET: {:?}", state);
+        warn!("kindle mode via GET: {:?}", state);
     }
     (ContentType::JSON, mode_json(&state))
 }
@@ -428,7 +453,7 @@ fn set_mode(form: Form<ModeForm>) -> (ContentType, String) {
         );
     }
     save_fast(&state);
-    info!("kindle mode updated: {:?}", state);
+    warn!("kindle mode: {:?}", state);
     (ContentType::JSON, mode_json(&state))
 }
 
