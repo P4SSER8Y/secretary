@@ -245,7 +245,7 @@ fn now_epoch() -> u64 {
 //   - 上报 charging=0 → 立即回普通节奏
 // 手动模式与充电模式互相独立，任一为真即快刷。
 
-const FAST_INTERVAL: u64 = 15;
+const FAST_INTERVAL: u64 = 30;
 const FAST_DEFAULT_MINUTES: i64 = 30;
 const FULL_HOLD_SECS: i64 = 30 * 60;
 

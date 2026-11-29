@@ -458,6 +458,31 @@ fn board_items(store: &Store, today: NaiveDate) -> Vec<Value> {
         }));
     }
 
+    // 还没满列：拿最近的几条未来待办补位，灰字 + 注明还有多少天，
+    // 免得右边一栏空着半截（只有 window 内的待办时会出现）
+    if items.len() < MAX_ITEMS {
+        let mut later: Vec<(i64, &Task, NaiveDate)> = store
+            .tasks
+            .iter()
+            .filter(|t| t.enabled)
+            .filter_map(|t| t.due().map(|d| ((d - today).num_days(), t, d)))
+            .filter(|(days, _, _)| *days > TODO_WINDOW_DAYS)
+            .collect();
+        later.sort_by_key(|(days, _, _)| *days);
+        for (days, t, _) in later {
+            if items.len() >= MAX_ITEMS {
+                break;
+            }
+            items.push(json!({
+                "kind": "todo",
+                "title": t.title,
+                "note": format!("还有{days}天"),
+                "strong": false,
+                "later": true,
+            }));
+        }
+    }
+
     items
 }
 

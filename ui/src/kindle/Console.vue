@@ -289,7 +289,7 @@ onMounted(() => {
                         <div class="flex justify-between">
                             <span class="opacity-60">充电状态</span>
                             <span class="font-mono" :class="charging ? 'text-success font-bold' : 'opacity-50'">
-                                {{ charging ? '⚡ 充电中（15 秒刷新，不休眠）' : '未充电' }}
+                                {{ charging ? '⚡ 充电中（30 秒刷新，不休眠）' : '未充电' }}
                             </span>
                         </div>
                         <div class="flex justify-between">
