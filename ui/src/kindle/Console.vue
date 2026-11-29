@@ -239,8 +239,8 @@ onMounted(() => {
                         </div>
                         <div class="flex justify-between">
                             <span class="opacity-60">待生效</span>
-                            <span class="font-mono text-right" :class="cfg?.pending ? 'text-warning' : 'opacity-60'">
-                                {{ cfg?.pending ? '有变更未应用' : '已同步' }}
+                            <span class="font-mono text-right" :class="fast || cfg?.pending ? 'text-warning' : 'opacity-60'">
+                                {{ fast ? '快刷覆盖中' : cfg?.pending ? '有变更未应用' : '已同步' }}
                             </span>
                         </div>
                         <div class="flex justify-between">
