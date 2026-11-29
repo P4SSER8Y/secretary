@@ -476,7 +476,7 @@ fn board_items(store: &Store, today: NaiveDate) -> Vec<Value> {
             items.push(json!({
                 "kind": "todo",
                 "title": t.title,
-                "note": format!("还有{days}天"),
+                "note": format!("{days}天"),
                 "strong": false,
                 "later": true,
             }));
