@@ -20,6 +20,8 @@ interface Task {
     rule_text: string;
     anchor: string;
     last_done: string | null;
+    history: string[];
+    done_count: number;
     next_due: string | null;
     days_left: number | null;
     overdue: boolean;
@@ -63,6 +65,10 @@ const anniversaries = ref<Anniversary[]>([]);
 const board = ref<BoardItem[]>([]);
 const message = ref('');
 const showTaskForm = ref(false);
+const expanded = ref<Record<string, boolean>>({});
+function toggleHistory(id: string) {
+    expanded.value[id] = !expanded.value[id];
+}
 const showAnnForm = ref(false);
 
 const taskForm = reactive({
@@ -391,6 +397,27 @@ onMounted(refreshAll);
                                 </span>
                                 <span v-if="task.next_due" class="text-neutral-500">{{ task.next_due }}</span>
                             </div>
+                            <div class="mt-1 flex flex-wrap items-center gap-2 text-xs">
+                                <span v-if="task.last_done" class="text-neutral-500">
+                                    上次完成 {{ task.last_done }}
+                                </span>
+                                <button
+                                    v-if="task.done_count"
+                                    class="text-neutral-400 underline decoration-dotted underline-offset-2"
+                                    @click="toggleHistory(task.id)"
+                                >
+                                    已完成 {{ task.done_count }} 次
+                                </button>
+                            </div>
+                        </div>
+                    </div>
+                    <div
+                        v-if="expanded[task.id] && task.history?.length"
+                        class="mt-2 space-y-1 rounded-lg bg-neutral-900/60 p-2 text-xs text-neutral-400"
+                    >
+                        <div v-for="(d, i) in task.history" :key="d + i" class="flex justify-between">
+                            <span>{{ d }}</span>
+                            <span class="text-neutral-600">{{ i === 0 ? '最近' : '' }}</span>
                         </div>
                     </div>
                     <div class="mt-2 flex justify-end gap-2 text-xs">

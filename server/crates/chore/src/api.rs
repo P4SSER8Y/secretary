@@ -57,6 +57,9 @@ fn task_view(t: &Task, today: NaiveDate) -> Value {
         "rule_text": t.rule.text(),
         "anchor": t.anchor,
         "last_done": t.last_done,
+        // 完成历史：最近的在前，前端详情展开用
+        "history": t.history.iter().rev().collect::<Vec<_>>(),
+        "done_count": t.history.len(),
         "next_due": due.map(fmt_date),
         "days_left": days,
         "overdue": days.map(|d| d < 0).unwrap_or(false),
