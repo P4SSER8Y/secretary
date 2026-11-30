@@ -106,6 +106,9 @@ struct TaskForm {
     n: Option<u32>,
     weekday: Option<u8>,
     anchor: Option<String>,
+    /// 「上次完成日」：给了就按它 + 周期 推进下次到期（提前做/延后做都以实际完成日为准）
+    #[field(name = "last_done")]
+    last_done: Option<String>,
     enabled: Option<bool>,
 }
 
@@ -139,6 +142,17 @@ fn apply_task_form(task: &mut Task, form: &TaskForm) -> anyhow::Result<()> {
             let d = parse_date(anchor)
                 .ok_or_else(|| anyhow::anyhow!("anchor 不是合法日期: {}", anchor))?;
             task.anchor = fmt_date(d);
+        }
+    }
+    if let Some(last_done) = &form.last_done {
+        let raw = last_done.trim();
+        if raw.is_empty() {
+            // 清空 = 当作从没完成过，回到 anchor 起算
+            task.last_done = None;
+        } else {
+            let d = parse_date(raw)
+                .ok_or_else(|| anyhow::anyhow!("上次完成日不是合法日期: {}", raw))?;
+            task.last_done = Some(fmt_date(d));
         }
     }
     if let Some(enabled) = form.enabled {

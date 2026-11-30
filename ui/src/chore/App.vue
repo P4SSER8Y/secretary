@@ -72,6 +72,7 @@ const taskForm = reactive({
     n: 3,
     weekday: 6,
     anchor: todayStr(),
+    last_done: todayStr(),
 });
 
 const annForm = reactive({
@@ -154,6 +155,7 @@ function resetTaskForm() {
     taskForm.n = 3;
     taskForm.weekday = 6;
     taskForm.anchor = todayStr();
+    taskForm.last_done = todayStr();
 }
 
 function editTask(task: Task) {
@@ -163,6 +165,7 @@ function editTask(task: Task) {
     taskForm.n = task.rule.n;
     taskForm.weekday = task.rule.weekday ?? 6;
     taskForm.anchor = task.anchor;
+    taskForm.last_done = task.last_done ?? '';
     showTaskForm.value = true;
 }
 
@@ -178,6 +181,7 @@ async function saveTask() {
             n: taskForm.n,
             weekday: taskForm.type === 'first_weekday_after' ? taskForm.weekday : '',
             anchor: taskForm.anchor,
+            last_done: taskForm.last_done,
         };
         if (taskForm.id) {
             await postForm(`${API}/tasks/${taskForm.id}`, payload);
@@ -489,7 +493,13 @@ onMounted(refreshAll);
                     </label>
                 </div>
                 <label class="mb-4 block text-sm">
+                    <span class="text-neutral-400">上次完成</span>
+                    <span class="ml-1 text-xs text-neutral-500">留空 = 从没做过</span>
+                    <input v-model="taskForm.last_done" type="date" class="input input-bordered mt-1 w-full" />
+                </label>
+                <label class="mb-4 block text-sm">
                     <span class="text-neutral-400">首次到期日</span>
+                    <span class="ml-1 text-xs text-neutral-500">仅在上次完成为空时用</span>
                     <input v-model="taskForm.anchor" type="date" class="input input-bordered mt-1 w-full" />
                 </label>
                 <div class="flex gap-2">
