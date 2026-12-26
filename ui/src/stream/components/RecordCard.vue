@@ -13,6 +13,12 @@
             <span class="absolute left-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-neutral-200">
                 {{ typeLabel }}
             </span>
+            <div
+                v-if="latestNote"
+                class="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5"
+            >
+                <RatingStars :value="rating" class="text-xs" />
+            </div>
             <span
                 v-if="statusLabel"
                 class="absolute bottom-2 left-2 rounded bg-rose-600/85 px-1.5 py-0.5 text-[10px] text-white"
@@ -22,7 +28,6 @@
         </div>
         <div class="min-w-0 space-y-1 p-2">
             <div class="line-clamp-2 text-sm font-medium leading-5">{{ title }}</div>
-            <RatingStars v-if="latestNote" :value="rating" class="text-xs" />
             <div class="flex min-w-0 items-center gap-2 text-[11px] text-neutral-400">
                 <span v-if="record.info?.year">{{ record.info.year }}</span>
                 <span v-if="originalTitle" class="truncate">{{ originalTitle }}</span>

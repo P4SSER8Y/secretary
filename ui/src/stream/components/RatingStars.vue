@@ -8,7 +8,7 @@
             v-for="index in max"
             :key="index"
             aria-hidden="true"
-            :class="index <= filled ? 'text-amber-300' : 'text-neutral-600'"
+            :class="index <= filled ? 'text-amber-300' : 'text-neutral-500'"
         >
             {{ index <= filled ? '★' : '☆' }}
         </span>
