@@ -27,6 +27,7 @@ export default defineConfig(({ mode }) => {
                     recipe: resolve(__dirname, 'recipe/index.html'),
                     gate: resolve(__dirname, 'gate/index.html'),
                     chore: resolve(__dirname, 'chore/index.html'),
+                    stream: resolve(__dirname, 'stream/index.html'),
                 },
             },
         },
@@ -56,6 +57,10 @@ export default defineConfig(({ mode }) => {
                     changeOrigin: true,
                 },
                 '/gate/api': {
+                    target: 'http://127.0.0.1:8000',
+                    changeOrigin: true,
+                },
+                '/stream/api': {
                     target: 'http://127.0.0.1:8000',
                     changeOrigin: true,
                 },

@@ -9,12 +9,14 @@ A Rocket (v0.5) web server organized as a Cargo workspace. The main binary at `s
 **Workspace crates** (under `server/crates/`):
 
 - **bark** — iOS push notifications via [Bark](https://github.com/finb/bark) service. Sends HTTP POST with JSON payload.
+- **hooks** — HTTP inbox at `/hooks/<id>`: bearer-token auth, async `exec` / `http` / `file` actions with templating, JSONL request/action log. Tokens and routes live under `hooks` in `Local.toml`.
 - **inbox** — Pastebin with file/text upload, expiration, 4-digit code retrieval. Sled-based metadata storage.
 - **kindle** — Kindle screensaver generator. Renders grayscale dashboards (date, weather, battery) as `GrayImage`. Three style variants (`alpha`, `bravo`, `charlie`).
 - **let_server_run** — WeChat bot agent powered by [LetServerRun](https://letserver.run/). Long-polling job loop with extensible executors (echo, shell).
 - **meme** — Personal media gallery with S3-backed storage, JWT auth via external gate, image processing (thumbnails, dithering for e-ink, video thumbnails via ffmpeg).
 - **qweather** — Weather forecast fetcher, powered by [QWeather API](https://dev.qweather.com/). Cron-driven periodic updates.
 - **recipe** — Shared meal ordering + step-guided cooking + online recipe editor. Markdown-based recipe storage with YAML frontmatter (Chinese `name` as unique key), per-dish portion scaling, ingredient aggregation, polling-based multi-device sync. S3-backed storage with push-then-sync write model.
+- **stream** — Read-only movie/TV watch log backed by a git checkout. YAML records are merged into JSON, posters are served from the checkout, and `POST /stream/api/sync` fetches updates over SSH. Remote, branch and deploy key live under `stream` in `Local.toml`.
 - **tsdb** — Thin InfluxDB2 wrapper for time-series metrics.
 - **utils** — Shared utilities: sled-backed key-value store (`database::Db`), configurable data path.
 
@@ -30,7 +32,7 @@ A Rocket (v0.5) web server organized as a Cargo workspace. The main binary at `s
 - **Recipe ingredients** support nesting via `sub_ingredients` field — compound items (e.g. "浓盐葱姜水" → [盐, 葱, 姜, 水]) display as grouped cards in UI, with sub-ingredients scaled and aggregated independently
 - **Recipe menus** support `custom_dishes` — freeform dishes added directly to the order without a backing recipe file. Stored in menu frontmatter YAML, displayed with portion controls in summary and cooking views
 - **MQTT** is gated by `switches.mqtt` in config; when disabled, `mqtt::subscribe()` is a silent no-op (publish functions already were). Debug.toml sets it off by default
-- **Static pages follow `switches`** — `static_guard.rs` wraps the `FileServer` (which mounts all of `ui/` at `/`): a disabled module's page (`/meme/`, `/gate/` …) 404s instead of rendering with dead APIs, and `switches.nav = false` additionally 404s `/` + `/index.html` so single-module instances (the meme-only one at `m.32323235.xyz`) don't show the nav homepage
+- **Static pages follow `switches`** — `static_guard.rs` wraps the `FileServer` (which mounts all of `ui/` at `/`): a disabled module's page (`/meme/`, `/gate/` …) 404s instead of rendering with dead APIs, and `switches.nav = false` additionally 404s `/` + `/index.html` so single-module instances (the meme-only one) don't show the nav homepage
 - **Recipe editing** — full online editing for recipe markdown and cover images:
   - `name` (Chinese dish name) is the sole unique identifier — no separate `id` field; old `id:` fields map via YAML preprocessing in `markdown::parse_recipe` and `menus::parse_menu_yaml`
   - API: `GET /recipes/<name>/raw`, `PUT /recipes/<name>/raw`, `POST /recipes/<name>/image`

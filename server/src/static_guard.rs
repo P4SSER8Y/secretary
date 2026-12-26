@@ -23,7 +23,7 @@ use rocket::{Data, Request};
 
 /// 有自带静态页面的模块：数组里的名字 = `switches` 里的开关名 = `ui/` 下的目录名
 /// （也是 URL 的第一段）。weather / tsdb / let_server_run / bark / mqtt 没有静态页，不在此列。
-pub const STATIC_MODULES: [&'static str; 7] = [
+pub const STATIC_MODULES: [&'static str; 8] = [
     "album",
     "chore",
     "gate",
@@ -31,6 +31,7 @@ pub const STATIC_MODULES: [&'static str; 7] = [
     "kindle",
     "meme",
     "recipe",
+    "stream",
 ];
 
 /// 与 main.rs 里原本的 `FileServer` 一致的优先级：低于所有模块路由，高于 404。

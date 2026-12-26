@@ -1,0 +1,16 @@
+[package]
+name = "stream"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+rocket = { version = "0.5.0", features = ["json"] }
+figment = "0.10.13"
+serde = { version = "1.0.195", features = ["derive"] }
+serde_json = "1.0.111"
+serde_yaml = "0.9.34"
+anyhow = "1.0.78"
+log = "0.4.20"
+chrono = "0.4.31"
+tokio = { version = "1.35.1", features = ["process", "time", "sync", "rt", "fs"] }
+utils = { path = "../utils" }

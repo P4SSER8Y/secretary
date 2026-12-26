@@ -27,8 +27,18 @@ album = true
 recipe = true
 gate = true
 mqtt = true
+hooks = true
+stream = true
 # 导航页（/ 首页 + /nav/links.json）；单模块实例（如 meme 专用那份）设 false
 nav = true
+
+# HTTP 收件箱（/hooks/<id>）：tokens / routes 放在 Local.toml
+[default.hooks]
+log = "hooks/requests.jsonl"
+preview_bytes = 4096
+max_concurrency = 4
+timeout = 60
+max_body_bytes = 67108864
 
 [default.recipe.s3]
 endpoint = ""

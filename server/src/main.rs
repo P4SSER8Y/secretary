@@ -201,6 +201,14 @@ async fn go(config: &Figment) -> Result<(), rocket::Error> {
     if chore_on {
         wtf = chore::build("/chore/api/", wtf, &config).unwrap();
     }
+    let hooks_on = is_enabled(&config, "hooks", false);
+    if hooks_on {
+        wtf = hooks::build("/hooks/", wtf, &config).await.unwrap();
+    }
+    let stream_on = is_enabled(&config, "stream", false);
+    if stream_on {
+        wtf = stream::build("/stream/api/", wtf, &config).unwrap();
+    }
     // 导航页：GET /nav/links.json + 首页（dist/index.html，由 FileServer 的 Index 提供）
     // switches.nav = false 时两个一起关：单模块实例（如只跑 meme 的那份）不该有导航页
     let nav_on = is_enabled(&config, "nav", true);
@@ -219,6 +227,7 @@ async fn go(config: &Figment) -> Result<(), rocket::Error> {
                 ("recipe", recipe_on),
                 ("gate", gate_on),
                 ("chore", chore_on),
+                ("stream", stream_on),
             ];
             wtf = wtf.mount("/", static_guard::build(ui, &switches, nav_on))
         }

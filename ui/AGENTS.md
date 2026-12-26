@@ -9,8 +9,9 @@ Vite 5 + Vue 3 + TypeScript + Tailwind CSS + daisyUI。Multi-page app with these
 - **meme** — `/meme/index.html`, media gallery with waterfall/gallery/tag-cloud views
 - **kindle** — `/kindle/debug/index.html`, Kindle dashboard debug preview
 - **recipe** — `/recipe/index.html`, meal ordering (MenuPage) + step-guided cooking (CookingPage) with caramellatte daisyUI theme
+- **stream** — `/stream/index.html`, read-only movie/TV poster wall and timeline
 
-Dev server proxies `/inbox/api`, `/meme/i`, `/album/api`, and `/recipe/api` to configurable backends. Proxy context strings must NOT include `^` prefix — it would be treated as a literal character by http-proxy-middleware, breaking path matching.
+Dev server proxies `/inbox/api`, `/meme/i`, `/album/api`, `/recipe/api`, `/gate/api`, and `/stream/api` to configurable backends. Proxy context strings must NOT include `^` prefix — it would be treated as a literal character by http-proxy-middleware, breaking path matching.
 
 构建产物是 `ui/dist/`（由 `make ui` / `yarn build` 生成，含 `index.html`、各入口 html、`assets/<名>-<hash>.*`）。
 
