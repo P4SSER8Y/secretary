@@ -60,11 +60,7 @@
                                 >
                                     {{ getStatusLabel(note.status) }}
                                 </span>
-                                <RatingStars
-                                    v-if="note.rate !== undefined"
-                                    :value="note.rate"
-                                    class="text-sm"
-                                />
+                                <RatingStars :value="note.rate ?? 0" class="text-sm" />
                                 <span v-if="formatDate(getNoteDate(note))">
                                     {{ formatDate(getNoteDate(note)) }}
                                 </span>

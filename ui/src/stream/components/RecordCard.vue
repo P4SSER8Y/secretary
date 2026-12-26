@@ -22,7 +22,7 @@
         </div>
         <div class="min-w-0 space-y-1 p-2">
             <div class="line-clamp-2 text-sm font-medium leading-5">{{ title }}</div>
-            <RatingStars v-if="rating !== undefined" :value="rating" class="text-xs" />
+            <RatingStars v-if="latestNote" :value="rating" class="text-xs" />
             <div class="flex min-w-0 items-center gap-2 text-[11px] text-neutral-400">
                 <span v-if="record.info?.year">{{ record.info.year }}</span>
                 <span v-if="originalTitle" class="truncate">{{ originalTitle }}</span>
@@ -57,7 +57,8 @@ const emit = defineEmits<{
 
 const title = computed(() => getTitle(props.record));
 const originalTitle = computed(() => getOriginalTitle(props.record));
-const rating = computed(() => getLatestNote(props.record)?.rate);
+const latestNote = computed(() => getLatestNote(props.record));
+const rating = computed(() => latestNote.value?.rate ?? 0);
 const status = computed(() => getStatus(props.record));
 const statusLabel = computed(() => (status.value === 'done' ? '' : getStatusLabel(status.value)));
 const typeLabel = computed(() => (props.record.type === 'tv' ? '剧' : '影'));
