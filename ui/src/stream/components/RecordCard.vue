@@ -14,12 +14,6 @@
                 {{ typeLabel }}
             </span>
             <span
-                v-if="rating"
-                class="absolute right-2 top-2 rounded bg-black/60 px-1.5 py-0.5 text-[10px] text-amber-300"
-            >
-                ★ {{ rating }}
-            </span>
-            <span
                 v-if="statusLabel"
                 class="absolute bottom-2 left-2 rounded bg-rose-600/85 px-1.5 py-0.5 text-[10px] text-white"
             >
@@ -28,6 +22,7 @@
         </div>
         <div class="min-w-0 space-y-1 p-2">
             <div class="line-clamp-2 text-sm font-medium leading-5">{{ title }}</div>
+            <RatingStars v-if="rating !== undefined" :value="rating" class="text-xs" />
             <div class="flex min-w-0 items-center gap-2 text-[11px] text-neutral-400">
                 <span v-if="record.info?.year">{{ record.info.year }}</span>
                 <span v-if="originalTitle" class="truncate">{{ originalTitle }}</span>
@@ -40,6 +35,7 @@
 <script setup lang="ts">
 import { computed } from 'vue';
 import Poster from './Poster.vue';
+import RatingStars from './RatingStars.vue';
 import type { WatchRecord } from '../types';
 import {
     formatDate,

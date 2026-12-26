@@ -60,7 +60,11 @@
                                 >
                                     {{ getStatusLabel(note.status) }}
                                 </span>
-                                <span v-if="note.rate" class="text-amber-300">★ {{ note.rate }}</span>
+                                <RatingStars
+                                    v-if="note.rate !== undefined"
+                                    :value="note.rate"
+                                    class="text-sm"
+                                />
                                 <span v-if="formatDate(getNoteDate(note))">
                                     {{ formatDate(getNoteDate(note)) }}
                                 </span>
@@ -96,6 +100,7 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted } from 'vue';
 import Poster from './Poster.vue';
+import RatingStars from './RatingStars.vue';
 import type { Info, WatchRecord } from '../types';
 import {
     formatDate,
