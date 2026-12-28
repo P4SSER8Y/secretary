@@ -237,6 +237,12 @@ import LINKS_EXAMPLE from './links.example.json';
       menuEl.classList.toggle('sub', level > 0);
       menuEl.appendChild(frag);
       if (iconsReady()) checkIcons(menuEl);   /* 字体已就绪就立刻量一次，写错的图标名直接藏掉 */
+      /* 新的一层从第一项开头：先按容器高度定好 --pad，再把首项摆到正中间 */
+      if (rows.length) {
+        measureWheel();
+        menuEl.scrollTop = 0;
+        updateWheel();
+      }
 
       if (!rows.length) {
         var hint = document.createElement('li');
@@ -261,6 +267,78 @@ import LINKS_EXAMPLE from './links.example.json';
         }
       });
     }
+
+    /* ------------------------------------------------- 圆弧滚轮
+       只滚列表：滚动发生在 ul.menu 内部（overflow-y:auto + scroll-snap），顶栏和面包屑
+       在滚动容器外面 —— 所以滚的是「条目」而不是整页。
+       每一项按「圆心在右侧」的圆弧错开：离中心越远，越往右让出一点（--ax），同时更淡
+       （--ao）；宽度同步收窄同样的量，所以右边缘始终对齐。
+         u = dy / 容器半高（-1..1）    dx = max * (1 - sqrt(1 - u²))
+       正中间那项 dy≈0 → dx=0，宽度最大、完整显示，也就是「选中项」。
+       JS 每帧只改 --ax / --ao 两个自定义属性，布局不用重建。 */
+    var wheelRaf = 0;
+
+    /* 永远是同一个模型：上下各留半个容器高（--pad），任何一项都能滚到正中间。
+       条目少也好多也好都能滚（不然首页一放得下就动不了，看着像卡死）。
+       --pad 用「最高那行」算，保证每一行都滚得到正中。 */
+    function measureWheel() {
+      if (!rows.length) return;
+      var h = menuEl.clientHeight;
+      var maxH = 0;
+      rows.forEach(function (el) { var x = el.getBoundingClientRect().height; if (x > maxH) maxH = x; });
+      menuEl.style.setProperty('--pad', Math.max(0, (h - maxH) / 2) + 'px');
+    }
+
+    function updateWheel() {
+      wheelRaf = 0;
+      if (!rows.length || !menuEl.clientHeight) return;
+      /* band 取容器高的 0.36：比「半高」再紧一点，圆弧在可见范围内就能吃满，
+         不然条目离中心都很近、错开量几乎看不出来 */
+      var band = menuEl.clientHeight * 0.36;
+      var max = Math.min(60, menuEl.clientWidth * 0.16);   /* 边缘最多让出多少 */
+      var cy = menuEl.scrollTop + menuEl.clientHeight / 2;   /* 视口正中（焦点所在） */
+      var best = pos, bestD = Infinity;
+      rows.forEach(function (el, i) {
+        var dy = (el.offsetTop + el.offsetHeight / 2) - cy;
+        var d = Math.abs(dy);
+        if (d < bestD) { bestD = d; best = i; }
+        var u = Math.min(1, d / band);
+        var dx = max * (1 - Math.sqrt(Math.max(0, 1 - u * u)));
+        el.style.setProperty('--ax', dx.toFixed(1) + 'px');
+        el.style.setProperty('--ao', (1 - 0.42 * u * u).toFixed(3));
+      });
+      if (best !== pos) { select(best); settleWheel(); }
+    }
+
+    /* 选中项换了以后，它的 desc 展开会让行高变一点（手机上高度是 auto）→
+       滚停之后再量一次，保证 --pad / 偏移是按最终布局算的 */
+    var settle = 0;
+    function settleWheel() {
+      clearTimeout(settle);
+      settle = setTimeout(function () { measureWheel(); updateWheel(); }, 380);
+    }
+
+    function cueWheel() { if (!wheelRaf) wheelRaf = requestAnimationFrame(updateWheel); }
+
+    /* 把第 i 项滚到正中间 */
+    function centerItem(i, smooth) {
+      var el = rows[i];
+      if (!el) return;
+      var top = el.offsetTop + el.offsetHeight / 2 - menuEl.clientHeight / 2;
+      top = Math.max(0, top);
+      if (menuEl.scrollTo) menuEl.scrollTo({ top: top, behavior: smooth ? 'smooth' : 'auto' });
+      else menuEl.scrollTop = top;
+    }
+
+    /* 键盘：选中并滚到正中（已经滚不动时也照样高亮） */
+    function focusRow(i) {
+      if (i < 0 || i >= rows.length) return;
+      select(i);
+      centerItem(i, true);
+    }
+
+    menuEl.addEventListener('scroll', cueWheel, { passive: true });
+    window.addEventListener('resize', function () { measureWheel(); cueWheel(); });
 
     /* 出层：行错峰向左飘走（.out），返回「全部飘完约需多久」 */
     function staggerOut(list, step) {
@@ -307,7 +385,8 @@ import LINKS_EXAMPLE from './links.example.json';
         var base = 40 + enterDelay;
         staggerIn(rows, 68, base);
         setTimeout(function () {
-          select(0);
+          measureWheel();
+          updateWheel();
           busy = false;
         }, base + rows.length * 68 + 90);
       }, wait);
@@ -330,7 +409,10 @@ import LINKS_EXAMPLE from './links.example.json';
         var base = 30 + enterDelay;
         staggerIn(rows, 68, base);
         setTimeout(function () {
-          select((from >= 0 && from < rows.length) ? from : 0);
+          /* 回到进层前那个父项（放不下时把它滚回正中间；放得下时滚不动，焦点在正中） */
+          measureWheel();
+          if (from >= 0 && from < rows.length) centerItem(from, false);
+          updateWheel();
           busy = false;
         }, base + rows.length * 68 + 90);
       }, wait);
@@ -384,22 +466,22 @@ import LINKS_EXAMPLE from './links.example.json';
       if (!rows.length) return;
 
       if (k === 'ArrowDown' || k === 'j') {
-        ev.preventDefault(); select((pos + 1) % rows.length);
+        ev.preventDefault(); focusRow((pos + 1) % rows.length);
       } else if (k === 'ArrowUp' || k === 'k') {
-        ev.preventDefault(); select((pos - 1 + rows.length) % rows.length);
+        ev.preventDefault(); focusRow((pos - 1 + rows.length) % rows.length);
       } else if (k === 'ArrowRight') {
         ev.preventDefault();
         if (pos >= 0 && isGroup(stack[depth][pos])) enter(pos);
-        else select((pos + 1) % rows.length);
+        else focusRow((pos + 1) % rows.length);
       } else if (k === 'ArrowLeft') {
         ev.preventDefault();
         if (depth > 0) back();
-        else select((pos - 1 + rows.length) % rows.length);
+        else focusRow((pos - 1 + rows.length) % rows.length);
       } else if (k === 'Enter' || k === ' ') {
         if (pos >= 0) { ev.preventDefault(); rows[pos].click(); }
       } else if (/^[1-9]$/.test(k)) {
         var idx = parseInt(k, 10) - 1;
-        if (idx < rows.length) { ev.preventDefault(); select(idx); rows[idx].click(); }
+        if (idx < rows.length) { ev.preventDefault(); focusRow(idx); rows[idx].click(); }
       }
     });
 
@@ -473,7 +555,8 @@ import LINKS_EXAMPLE from './links.example.json';
     buildRows(links, 0);
     playWipe();
     staggerIn(rows, 95, 520);
-    setTimeout(function () { select(0); }, 560 + rows.length * 95);
+    /* 入场播完再量一次：焦点是「正中间那项」，不是固定的第 1 项 */
+    setTimeout(function () { measureWheel(); updateWheel(); }, 560 + rows.length * 95);
     /* 字体可能比首屏慢一点到：加载完成后再量一次图标（只量没量过的） */
     if (document.fonts && document.fonts.ready) {
       document.fonts.ready.then(function () { checkIcons(menuEl); });

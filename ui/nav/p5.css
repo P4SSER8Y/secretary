@@ -41,9 +41,13 @@
 }
 
 *{box-sizing:border-box;margin:0;padding:0}
-html,body{height:100%}
+/* 允许纵向滚动：条目多时（尤其手机上）列表会超出视口，禁滚动的话下面就点不到了。
+   横向仍然裁掉 —— 菜单列的 skewX(-11deg) 包围盒比视口宽，不裁会把手机的布局视口撑大
+   （视口从 390 变成 438，右边缘的时钟会被切掉）。 */
+html,body{height:auto;min-height:100%}
+html{overflow-x:hidden}
 body{
-  background:var(--bg);color:#fff;overflow:hidden;
+  background:var(--bg);color:#fff;overflow-x:hidden;overflow-y:auto;
   font-family:var(--font-ui);
   font-weight:700;
   -webkit-font-smoothing:antialiased;
@@ -159,14 +163,31 @@ h1 .red{color:var(--c1);text-shadow:3px 3px 0 rgba(0,0,0,.55),0 0 26px rgba(var(
 .hud-right{display:flex;flex-direction:column;align-items:flex-end;gap:10px}
 
 /* ============================ 舞台 / 菜单 ============================ */
+/* 只滚列表：舞台高度锁死，真正滚动的只有 ul.menu（overflow-y:auto）。
+   顶栏和面包屑都在滚动容器外面，所以滚的是「条目」而不是整页。 */
 .stage{
-  position:relative;z-index:4;min-height:100%;
-  display:flex;flex-direction:column;justify-content:center;align-items:flex-end;
-  padding:clamp(104px,17vh,150px) clamp(18px,6vw,120px) clamp(44px,7vh,72px) clamp(18px,4vw,64px);
+  position:relative;z-index:4;height:100vh;height:100dvh;overflow:hidden;
+  display:flex;flex-direction:column;align-items:flex-end;
+  padding:clamp(104px,17vh,150px) clamp(18px,6vw,120px) clamp(24px,4vh,44px) clamp(18px,4vw,64px);
 }
-.menu-wrap{width:100%;display:flex;justify-content:flex-end}
-ul.menu{list-style:none;width:min(620px,100%);display:flex;flex-direction:column;gap:clamp(10px,1.9vh,20px)}
-.row{display:flex}
+.menu-wrap{width:100%;flex:1 1 auto;min-height:0;display:flex;flex-direction:column;justify-content:center;align-items:flex-end}
+ul.menu{
+  position:relative;list-style:none;width:min(620px,100%);
+  /* 高度跟着条目走：放得下就整组居中（不出现滚动条），放不下才被压到 max-height 里滚 */
+  flex:0 1 auto;min-height:0;max-height:100%;
+  display:flex;flex-direction:column;gap:clamp(8px,1.5vh,18px);
+  overflow-y:auto;overflow-x:hidden;overscroll-behavior:contain;
+  scroll-snap-type:y mandatory;scrollbar-width:none;
+  padding-block:var(--pad,0px);   /* 放不下时上下各留半个容器高，首末项才能滚到正中 */
+  /* 左侧留白：滚动容器会裁掉溢出内容，选中项的尖刺星/涟漪要探出条目左边一点，
+     得先在容器里给它留出地方（手机不显示星，--pad-l 是 0） */
+  --pad-l:0px;padding-left:var(--pad-l);
+  /* 上下渐隐：条目滚到容器边缘时淡出，避免被硬切 */
+  -webkit-mask-image:linear-gradient(to bottom,rgba(0,0,0,0) 0,#000 12%,#000 88%,rgba(0,0,0,0) 100%);
+  mask-image:linear-gradient(to bottom,rgba(0,0,0,0) 0,#000 12%,#000 88%,rgba(0,0,0,0) 100%);
+}
+ul.menu::-webkit-scrollbar{width:0;height:0}
+.row{display:flex;scroll-snap-align:center}
 
 /* 没配置导航项时的占位提示 */
 .empty{
@@ -175,27 +196,37 @@ ul.menu{list-style:none;width:min(620px,100%);display:flex;flex-direction:column
   transform:skewX(var(--skew));
 }
 
+/* 圆弧滚轮的几何量（JS 每帧只写 --ax / --ao 两个）：
+   --inset 子项缩进基准；--ax 按离中心的距离往右让出的量（宽度同步收窄，右边缘对齐）；
+   --enter 入场/出场的额外位移；--apop/--ar 选中时的 pop（wob 动画改的，用 @property
+   注册成 <number>/<angle> 才能被 CSS 动画插值，且不会跟 JS 写的 --ax 打架）。 */
+@property --apop{syntax:'<number>';inherits:false;initial-value:1}
+@property --ar{syntax:'<angle>';inherits:false;initial-value:0deg}
+
 .item{
   --accent:var(--c1);
+  --inset:0px;--ax:0px;--ao:1;--enter:96px;--askew:-30deg;--apop:1;--ar:0deg;
   position:relative;isolation:isolate;
   display:flex;align-items:center;gap:clamp(12px,1.5vw,20px);
-  width:calc(100% - 54px);margin-left:auto;
+  width:calc(100% - var(--inset) - var(--ax));
   height:clamp(62px,9.2vh,92px);
   padding:0 clamp(14px,1.8vw,26px) 0 clamp(14px,1.6vw,24px);
   text-decoration:none;color:#fff;
   cursor:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='34' height='34' viewBox='0 0 34 34'%3E%3Cpath d='M7 3l21 11-8.6 2 4.4 9.6-4 1.8-4.4-9.6-5.4 5.6z' fill='%23e60012' stroke='%23fff' stroke-width='2'/%3E%3C/svg%3E") 7 3,pointer;
-  opacity:0;transform:translate3d(96px,0,0) skewX(-30deg);
-  transition:transform .62s var(--pop),opacity .38s ease,width .3s var(--pop);
+  opacity:0;
+  transform-origin:0% 50%;
+  transform:translate3d(calc(var(--inset) + var(--ax) + var(--enter)),0,0) rotate(var(--ar)) scale(var(--apop)) skewX(var(--askew));
+  transition:transform .62s var(--pop),opacity .38s ease;
   outline:none;-webkit-tap-highlight-color:transparent;
 }
-.item.in{opacity:1;transform:translate3d(0,0,0) skewX(var(--skew))}
-.item.on{width:100%;transform:translate3d(-8px,0,0) scale(1.015) skewX(var(--skew))}
+.item.in{--enter:0px;--askew:var(--skew);opacity:var(--ao)}
+/* 选中项 = 滚到正中间那项：几何全交给圆弧，这里只管配色/描边/星星（见下） */
 .item.on.wob{animation:popWob .58s var(--pop) 1}
 @keyframes popWob{
-  0%{transform:translate3d(-8px,0,0) scale(1.015) skewX(var(--skew))}
-  30%{transform:translate3d(-16px,0,0) scale(1.055) rotate(-1.1deg) skewX(var(--skew))}
-  62%{transform:translate3d(-4px,0,0) scale(.99) rotate(.55deg) skewX(var(--skew))}
-  100%{transform:translate3d(-8px,0,0) scale(1.015) skewX(var(--skew))}
+  0%{--apop:1;--ar:0deg}
+  30%{--apop:1.05;--ar:-1deg}
+  62%{--apop:.99;--ar:.55deg}
+  100%{--apop:1;--ar:0deg}
 }
 .item:focus-visible .p-ink{outline:3px solid var(--cyan);outline-offset:4px}
 
@@ -288,13 +319,12 @@ ul.menu{list-style:none;width:min(620px,100%);display:flex;flex-direction:column
 }
 
 /* ============================ 二级菜单 ============================ */
-/* 有了面包屑，菜单列改纵向：面包屑在上、列表在下，都靠右。
-   gap 给得比"看起来需要"的大：选中项的星/涟漪会纵向溢出到行外，得留出净空。 */
-.menu-wrap{flex-direction:column;align-items:flex-end;gap:clamp(22px,4.2vh,52px)}
+/* 面包屑固定在滚动容器上方（滚的只有 ul.menu），所以这里只留一点间距。 */
+.menu-wrap{flex-direction:column;align-items:flex-end;gap:clamp(12px,2.2vh,28px)}
 
 /* 换层时旧行向左飘走（必须写在 .item.in 之后，否则盖不住入场态） */
 .item.out{
-  opacity:0;transform:translate3d(-104px,0,0) skewX(-30deg);
+  --enter:-104px;--askew:-30deg;opacity:0;
   transition:transform .22s var(--snap),opacity .18s ease;
 }
 
@@ -348,18 +378,24 @@ ul.menu.sub::before{
   from{transform:skewX(-6deg) scaleY(0)}
   to{transform:skewX(-6deg) scaleY(1)}
 }
-.item.kid{width:calc(100% - 96px);height:clamp(52px,7.6vh,74px)}
-/* 子项选中只轻微左移（别贴到红轨上），抖动帧也跟着重写一遍 */
-.item.kid.on{width:calc(100% - 96px);transform:translate3d(-4px,0,0) scale(1.015) skewX(var(--skew))}
+.item.kid{--inset:96px;height:clamp(52px,7.6vh,74px)}
+/* 子项选中不再改宽度/位移了，几何统一由圆弧（--ax）负责；这里只留 pop 抖动 */
 @keyframes kidPop{
-  0%{transform:translate3d(-4px,0,0) scale(1.015) skewX(var(--skew))}
-  30%{transform:translate3d(-12px,0,0) scale(1.05) rotate(-1.1deg) skewX(var(--skew))}
-  62%{transform:translate3d(-1px,0,0) scale(.99) rotate(.55deg) skewX(var(--skew))}
-  100%{transform:translate3d(-4px,0,0) scale(1.015) skewX(var(--skew))}
+  0%{--apop:1;--ar:0deg}
+  30%{--apop:1.04;--ar:-1deg}
+  62%{--apop:.99;--ar:.55deg}
+  100%{--apop:1;--ar:0deg}
 }
 .item.kid.on.wob{animation:kidPop .58s var(--pop) 1}
 .item.kid .idx{font-size:clamp(13px,1.75vh,18px)}
 .item.kid .name{font-size:clamp(17px,2.5vh,26px)}
+
+/* 桌面上选中项的尖刺星/涟漪会探出条目左边 → 滚动容器左边留出这块地方；
+   容器宽度同步加大，条目的净宽还是 620（红轨跟着一起平移，别被留白推偏）。 */
+@media (min-width:901px){
+  ul.menu{--pad-l:110px;width:min(730px,100%)}
+  ul.menu.sub::before{left:calc(86px + var(--pad-l))}
+}
 
 /* ============================ 转场擦除 ============================ */
 /* 转场擦除：容器要往外扩得够狠 —— skewY 会把条子的上下边平移 |x|*tan(7°)，
@@ -400,27 +436,29 @@ ul.menu.sub::before{
 
 /* ============================ 响应式 ============================ */
 @media (max-width:900px){
+  /* 手机：顶栏进流（不再 fixed），body 纵向 flex —— 顶栏占自然高度、.stage 吃掉剩下的，
+     滚动只发生在 ul.menu 内部，所以顶栏和面包屑始终在屏上，不会被条目压住。 */
+  /* 高度必须锁死：body 就是视口高，.stage 吃掉剩下那部分（min-height:0 才能被压缩），
+     列表再高也只在 ul.menu 里滚 —— 顶栏、面包屑始终不动。 */
+  body{display:flex;flex-direction:column;height:100vh;height:100dvh}
   /* 顶栏改上下两行：标题占满整行，时钟单独一行靠右 */
-  .hud{flex-direction:column;align-items:stretch;gap:10px;padding:16px}
+  .hud{position:static;left:auto;right:auto;top:auto;flex-direction:column;align-items:stretch;gap:10px;padding:16px 16px 0}
   .hud-right{flex-direction:row;align-items:center;justify-content:flex-end;gap:10px;width:100%}
   .brand h1{transform:skewX(-10deg)}
-  .stage{align-items:stretch;justify-content:center;padding:clamp(150px,26vh,220px) 16px 40px}
+  .stage{flex:1 1 auto;height:auto;min-height:0;align-items:stretch;padding:14px 16px clamp(18px,3vh,34px)}
   .menu-wrap{align-items:stretch}
   ul.menu{width:100%}
-  .item{width:100%;height:auto;min-height:66px;padding:12px 14px}
-  .item.on{width:100%;transform:translate3d(0,0,0) scale(1.02) skewX(var(--skew))}
+  .item{height:auto;min-height:66px;padding:12px 14px}
   .name{font-size:clamp(17px,2.35vh,21px);white-space:normal;line-height:1.15}
   .desc{letter-spacing:.04em}
   .star,.wm{display:none}
-  /* 二级菜单：手机上没有桌面那 54px 留白，缩进和红轨都要收窄 */
+  /* 二级菜单：手机上没有桌面那 96px 缩进，红轨也要收窄 */
   .crumb{width:100%}
   .crumb .back{padding:6px 10px 5px}
   .crumb-title{font-size:15px}
-  .item.kid,.item.kid.on{width:calc(100% - 34px)}
-  .item.kid.on{transform:translate3d(-4px,0,0) scale(1.02) skewX(var(--skew))}
+  .item.kid{--inset:34px}
   ul.menu.sub::before{left:22px;width:5px}
   .item.kid .name{font-size:clamp(15px,2.2vh,19px)}
-  .hud{padding:16px}
   h1{font-size:23px}
   .clock-time{font-size:17px}
 }
